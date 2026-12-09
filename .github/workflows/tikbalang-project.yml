@@ -40,11 +40,11 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Download and extract tikbalang-project.zip from release v1
+      - name: Download and extract tikbalang-project.zip from release V1
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v1 -p "tikbalang-project.zip" -D /tmp
+          gh release download V1 -p "tikbalang-project.zip" -D /tmp
           unzip -o /tmp/tikbalang-project.zip -d .
 
       - name: Install dependencies and render chunk ${{ matrix.chunk }}
