@@ -1,0 +1,106 @@
+name: Render Tikbalang Remotion Video (4x Parallel Full HD)
+
+on:
+  workflow_dispatch:
+    inputs:
+      concurrency:
+        description: "Remotion concurrency per runner (1-4)"
+        required: true
+        default: "4"
+      scale:
+        description: "Render scale (1 = Full HD)"
+        required: true
+        default: "1"
+      composition:
+        description: "Main video composition ID from src/Root.tsx"
+        required: true
+        default: "HorrorShort"
+
+jobs:
+  render-chunks:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - chunk: "0"
+            frames: "0-599"
+          - chunk: "1"
+            frames: "600-1199"
+          - chunk: "2"
+            frames: "1200-1799"
+          - chunk: "3"
+            frames: "1800-2399"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Download and extract tikbalang-project.zip from release v1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1 -p "tikbalang-project.zip" -D /tmp
+          unzip -o /tmp/tikbalang-project.zip -d .
+
+      - name: Install dependencies and render chunk ${{ matrix.chunk }}
+        working-directory: tikbalang
+        env:
+          CONCURRENCY: ${{ github.event.inputs.concurrency }}
+          SCALE: ${{ github.event.inputs.scale }}
+          COMPOSITION: ${{ github.event.inputs.composition }}
+        run: |
+          npm install
+          npx remotion compositions src/index.ts
+          mkdir -p /tmp/chunks
+          npx remotion render src/index.ts "${COMPOSITION}" /tmp/chunks/chunk-${{ matrix.chunk }}.mp4 \
+            --frames=${{ matrix.frames }} \
+            --image-format=jpeg \
+            --jpeg-quality=90 \
+            --x264-preset=veryfast \
+            --crf=22 \
+            --concurrency="${CONCURRENCY:-4}" \
+            --scale="${SCALE:-1}"
+
+      - name: Upload chunk ${{ matrix.chunk }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: chunk-${{ matrix.chunk }}
+          path: /tmp/chunks/chunk-${{ matrix.chunk }}.mp4
+
+  merge:
+    needs: render-chunks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Download all rendered chunks
+        uses: actions/download-artifact@v4
+        with:
+          path: /tmp/chunks
+          merge-multiple: true
+
+      - name: Stitch chunks with FFmpeg
+        run: |
+          mkdir -p /tmp/out
+          cat << 'EOF' > /tmp/chunks/list.txt
+          file '/tmp/chunks/chunk-0.mp4'
+          file '/tmp/chunks/chunk-1.mp4'
+          file '/tmp/chunks/chunk-2.mp4'
+          file '/tmp/chunks/chunk-3.mp4'
+          EOF
+          ffmpeg -f concat -safe 0 -i /tmp/chunks/list.txt -c copy /tmp/out/tikbalang-project-fhd.mp4
+
+      - name: Upload final Full HD MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: rendered-tikbalang-project-fhd
+          path: /tmp/out/tikbalang-project-fhd.mp4
+          
