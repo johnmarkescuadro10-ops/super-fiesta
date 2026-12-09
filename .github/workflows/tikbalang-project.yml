@@ -52,16 +52,25 @@ jobs:
           echo "$COMP_OUT"
           TOTAL_FRAMES=$(COMP_OUT="$COMP_OUT" node -e '
             const comp = process.env.COMPOSITION;
-            const line = process.env.COMP_OUT.split("\n").find(l => l.trim().startsWith(comp + " "));
-            if (!line) process.exit(1);
-            const nums = line.match(/\b\d+\b/g);
-            console.log(nums[nums.length - 1]);
+            const lines = process.env.COMP_OUT.split("\n");
+            const line = lines.find(l => l.includes(comp + " ") || l.trim().startsWith(comp));
+            if (line) {
+              const m = line.match(/\b\d+x\d+\s+(\d+)/);
+              if (m) { console.log(m[1]); process.exit(0); }
+              const nums = line.match(/\b\d+\b/g);
+              if (nums && nums.length) { console.log(nums[nums.length - 1]); process.exit(0); }
+            }
+            const fs = require("fs");
+            const root = fs.readFileSync("src/Root.tsx", "utf8");
+            const dur = root.match(/durationInFrames=\{(\d+)\}/);
+            console.log(dur ? dur[1] : "2400");
           ')
           echo "Detected total frames for $COMPOSITION: $TOTAL_FRAMES"
           CHUNK_SIZE=$(( (TOTAL_FRAMES + 3) / 4 ))
           START=$(( CHUNK * CHUNK_SIZE ))
           END=$(( START + CHUNK_SIZE - 1 ))
           if [ "$END" -ge "$TOTAL_FRAMES" ]; then END=$(( TOTAL_FRAMES - 1 )); fi
+          if [ "$END" -lt "$START" ]; then END=$START; fi
           echo "Rendering chunk $CHUNK: frames $START-$END"
           mkdir -p /tmp/chunks
           npx remotion render src/index.ts "${COMPOSITION}" /tmp/chunks/chunk-${CHUNK}.mp4 \
