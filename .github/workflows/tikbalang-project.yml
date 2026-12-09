@@ -22,15 +22,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        include:
-          - chunk: "0"
-            frames: "0-599"
-          - chunk: "1"
-            frames: "600-1199"
-          - chunk: "2"
-            frames: "1200-1799"
-          - chunk: "3"
-            frames: "1800-2399"
+        chunk: [0, 1, 2, 3]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -53,12 +45,27 @@ jobs:
           CONCURRENCY: ${{ github.event.inputs.concurrency }}
           SCALE: ${{ github.event.inputs.scale }}
           COMPOSITION: ${{ github.event.inputs.composition }}
+          CHUNK: ${{ matrix.chunk }}
         run: |
           npm install
-          npx remotion compositions src/index.ts
+          COMP_OUT=$(npx remotion compositions src/index.ts 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+          echo "$COMP_OUT"
+          TOTAL_FRAMES=$(COMP_OUT="$COMP_OUT" node -e '
+            const comp = process.env.COMPOSITION;
+            const line = process.env.COMP_OUT.split("\n").find(l => l.trim().startsWith(comp + " "));
+            if (!line) process.exit(1);
+            const nums = line.match(/\b\d+\b/g);
+            console.log(nums[nums.length - 1]);
+          ')
+          echo "Detected total frames for $COMPOSITION: $TOTAL_FRAMES"
+          CHUNK_SIZE=$(( (TOTAL_FRAMES + 3) / 4 ))
+          START=$(( CHUNK * CHUNK_SIZE ))
+          END=$(( START + CHUNK_SIZE - 1 ))
+          if [ "$END" -ge "$TOTAL_FRAMES" ]; then END=$(( TOTAL_FRAMES - 1 )); fi
+          echo "Rendering chunk $CHUNK: frames $START-$END"
           mkdir -p /tmp/chunks
-          npx remotion render src/index.ts "${COMPOSITION}" /tmp/chunks/chunk-${{ matrix.chunk }}.mp4 \
-            --frames=${{ matrix.frames }} \
+          npx remotion render src/index.ts "${COMPOSITION}" /tmp/chunks/chunk-${CHUNK}.mp4 \
+            --frames=${START}-${END} \
             --image-format=jpeg \
             --jpeg-quality=90 \
             --x264-preset=veryfast \
